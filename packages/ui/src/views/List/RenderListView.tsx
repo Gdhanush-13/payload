@@ -1,26 +1,13 @@
 import type {
   AdminViewServerProps,
-  CollectionPreferences,
   Column,
-  ColumnPreference,
   ListQuery,
   ListViewClientProps,
   ListViewServerPropsOnly,
   PaginatedDocs,
   PayloadComponent,
-  QueryPreset,
-  SanitizedCollectionPermission,
 } from 'payload'
 
-import {
-  appendUploadSelectFields,
-  combineWhereConstraints,
-  formatAdminURL,
-  isNumber,
-  mergeListSearchAndWhere,
-  transformColumnsToPreferences,
-  transformColumnsToSearchParams,
-} from 'payload/shared'
 import React, { Fragment } from 'react'
 
 import type { WithViewRenderer } from '../../utilities/createViewRenderer.js'
@@ -28,16 +15,12 @@ import type { WithViewRenderer } from '../../utilities/createViewRenderer.js'
 import { HydrateAuthProvider } from '../../elements/HydrateAuthProvider/index.js'
 import { ListQueryProvider } from '../../providers/ListQuery/index.js'
 import { createViewRenderer } from '../../utilities/createViewRenderer.js'
-import { getColumns } from '../../utilities/getColumns.js'
 import { renderFilters, renderTable } from '../../utilities/renderTable.js'
-import { upsertPreferences } from '../../utilities/upsertPreferences.js'
-import { getDocumentPermissions } from '../Document/getDocumentPermissions.js'
 import { enrichDocsWithVersionStatus } from './enrichDocsWithVersionStatus.js'
+import { fetchListViewData } from './fetchListViewData.js'
 import { handleGroupBy } from './handleGroupBy.js'
 import { DefaultListView } from './index.js'
 import { renderListViewSlots } from './renderListViewSlots.js'
-import { resolveAllFilterOptions } from './resolveAllFilterOptions.js'
-import { transformColumnsToSelect } from './transformColumnsToSelect.js'
 
 /**
  * @internal
@@ -108,163 +91,51 @@ export const renderListView = async (
     locale: fullLocale,
     permissions,
     req,
-    req: {
-      i18n,
-      payload,
-      payload: { config },
-      query: queryFromReq,
-      user,
-    },
+    req: { i18n, payload },
     visibleEntities,
   } = initPageResult
-  const {
-    routes: { admin: adminRoute },
-  } = config
+
   const renderView = viewRenderer ?? createViewRenderer({ importMap: payload.importMap })
 
-  if (
-    !collectionConfig ||
-    !permissions?.collections?.[collectionSlug]?.read ||
-    (!visibleEntities.collections.includes(collectionSlug) && !overrideEntityVisibility)
-  ) {
-    throw new Error('not-found')
-  }
-
-  const query: ListQuery = queryFromArgs || queryFromReq
-
-  const columnsFromQuery: ColumnPreference[] = transformColumnsToPreferences(query?.columns)
-
-  query.queryByGroup =
-    query?.queryByGroup && typeof query.queryByGroup === 'string'
-      ? JSON.parse(query.queryByGroup)
-      : query?.queryByGroup
-
-  const collectionPreferences = await upsertPreferences<CollectionPreferences>({
-    key: `collection-${collectionSlug}`,
+  const listData = await fetchListViewData({
+    clientConfig,
+    collectionSlug,
+    overrideEntityVisibility,
+    permissions,
+    query: queryFromArgs,
     req,
-    value: {
-      columns: columnsFromQuery,
-      groupBy: query?.groupBy,
-      limit: isNumber(query?.limit) ? Number(query.limit) : undefined,
-      preset: query?.preset,
-      sort: query?.sort as string,
-    },
+    searchParams,
+    trash,
+    viewType,
+    visibleEntities,
   })
 
-  let queryPreset: QueryPreset | undefined
-  let queryPresetPermissions: SanitizedCollectionPermission | undefined
+  const {
+    collectionPreferences,
+    columns,
+    hasCreatePermission,
+    hasDeletePermission,
+    hasTrashPermission,
+    newDocumentURL,
+    notFoundDocId,
+    query,
+    queryPreset,
+    queryPresetPermissions,
+    resolvedFilterOptions,
+    select,
+    staticDescription,
+    where,
+  } = listData
 
-  if (collectionPreferences?.preset) {
-    try {
-      queryPreset = (await payload.findByID({
-        id: collectionPreferences?.preset,
-        collection: 'payload-query-presets',
-        depth: 0,
-        overrideAccess: false,
-        user,
-      })) as QueryPreset
-
-      if (queryPreset) {
-        queryPresetPermissions = (
-          await getDocumentPermissions({
-            id: queryPreset.id,
-            collectionConfig: req.payload.collections['payload-query-presets'].config,
-            data: queryPreset,
-            req,
-          })
-        )?.docPermissions
-      }
-    } catch (err) {
-      req.payload.logger.error(`Error fetching query preset or preset permissions: ${err}`)
-    }
-  }
-
-  query.preset = queryPreset?.id
-  if (queryPreset?.where && !query.where) {
-    query.where = queryPreset.where
-  }
-  query.groupBy = query.groupBy ?? queryPreset?.groupBy ?? collectionPreferences?.groupBy
-
-  const columnPreference = query.columns
-    ? transformColumnsToPreferences(query.columns)
-    : (queryPreset?.columns ?? collectionPreferences?.columns)
-  query.columns = transformColumnsToSearchParams(columnPreference)
-
-  query.page = isNumber(query?.page) ? Number(query.page) : 0
-
-  query.limit = collectionPreferences?.limit || collectionConfig.admin.pagination.defaultLimit
-
-  query.sort =
-    collectionPreferences?.sort ||
-    (typeof collectionConfig.defaultSort === 'string' ? collectionConfig.defaultSort : undefined)
-
-  const baseFilterConstraint = await (
-    collectionConfig.admin?.baseFilter ?? collectionConfig.admin?.baseListFilter
-  )?.({
-    limit: query.limit,
-    page: query.page,
-    req,
-    sort: query.sort,
-  })
-
-  let whereWithMergedSearch = mergeListSearchAndWhere({
-    collectionConfig,
-    search: typeof query?.search === 'string' ? query.search : undefined,
-    where: combineWhereConstraints([query?.where, baseFilterConstraint]),
-  })
-
-  if (trash === true) {
-    whereWithMergedSearch = {
-      and: [
-        whereWithMergedSearch,
-        {
-          deletedAt: {
-            exists: true,
-          },
-        },
-      ],
-    }
-  }
-
-  let Table: React.ReactNode | React.ReactNode[] = null
-  let columnState: Column[] = []
-  let data: PaginatedDocs = {
-    // no results default
-    docs: [],
-    hasNextPage: false,
-    hasPrevPage: false,
-    limit: query.limit,
-    nextPage: null,
-    page: 1,
-    pagingCounter: 0,
-    prevPage: null,
-    totalDocs: 0,
-    totalPages: 0,
-  }
+  let { data } = listData
 
   const clientCollectionConfig = clientConfig.collections.find((c) => c.slug === collectionSlug)
 
-  const columns = getColumns({
-    clientConfig,
-    collectionConfig: clientCollectionConfig,
-    collectionSlug,
-    columns: columnPreference,
-    i18n,
-    permissions,
-  })
-
-  const select = collectionConfig.admin.enableListViewSelectAPI
-    ? transformColumnsToSelect(columns)
-    : undefined
-
-  /** Force select image fields for list view thumbnails */
-  appendUploadSelectFields({
-    collectionConfig,
-    select,
-  })
+  let Table: React.ReactNode | React.ReactNode[] = null
+  let columnState: Column[] = []
 
   try {
-    if (collectionConfig.admin.groupBy && query.groupBy) {
+    if (listData.isGroupBy) {
       ;({ columnState, data, Table } = await handleGroupBy({
         clientCollectionConfig,
         clientConfig,
@@ -279,42 +150,17 @@ export const renderListView = async (
         req,
         select,
         trash,
-        user,
+        user: req.user,
         viewType,
-        where: whereWithMergedSearch,
+        where,
       }))
 
-      // Enrich documents with correct display status for drafts
       data = await enrichDocsWithVersionStatus({
         collectionConfig,
         data,
         req,
       })
     } else {
-      data = await req.payload.find({
-        collection: collectionSlug,
-        depth: 0,
-        draft: true,
-        fallbackLocale: false,
-        includeLockStatus: true,
-        limit: query?.limit ? Number(query.limit) : undefined,
-        locale: req.locale,
-        overrideAccess: false,
-        page: query?.page ? Number(query.page) : undefined,
-        req,
-        select,
-        sort: query?.sort,
-        trash,
-        user,
-        where: whereWithMergedSearch,
-      })
-
-      // Enrich documents with correct display status for drafts
-      data = await enrichDocsWithVersionStatus({
-        collectionConfig,
-        data,
-        req,
-      })
       ;({ columnState, Table } = renderTable({
         clientCollectionConfig,
         collectionConfig,
@@ -325,7 +171,7 @@ export const renderListView = async (
         enableRowSelections,
         fieldPermissions: permissions?.collections?.[collectionSlug]?.fields,
         i18n: req.i18n,
-        orderableFieldName: collectionConfig.orderable === true ? '_order' : undefined,
+        orderableFieldName: listData.orderableFieldName,
         payload: req.payload,
         query,
         req,
@@ -334,44 +180,16 @@ export const renderListView = async (
       }))
     }
   } catch (err) {
-    if (err.name !== 'QueryError') {
-      // QueryErrors are expected when a user filters by a field they do not have access to
+    if ((err as { name?: string }).name !== 'QueryError') {
       req.payload.logger.error({
         err,
-        msg: `There was an error fetching the list view data for collection ${collectionSlug}`,
+        msg: `There was an error building the list view table for collection ${collectionSlug}`,
       })
       throw err
     }
   }
 
   const renderedFilters = renderFilters(collectionConfig.fields, req.payload.importMap)
-
-  const resolvedFilterOptions = await resolveAllFilterOptions({
-    fields: collectionConfig.fields,
-    req,
-  })
-
-  const staticDescription =
-    typeof collectionConfig.admin.description === 'function'
-      ? collectionConfig.admin.description({ t: i18n.t })
-      : collectionConfig.admin.description
-
-  const newDocumentURL = formatAdminURL({
-    adminRoute,
-    path: `/collections/${collectionSlug}/create`,
-  })
-
-  const hasCreatePermission = permissions?.collections?.[collectionSlug]?.create
-
-  const { hasDeletePermission, hasTrashPermission } = await getDocumentPermissions({
-    collectionConfig,
-    // Empty object serves as base for computing differentiated trash/delete permissions
-    data: {},
-    req,
-  })
-
-  // Check if there's a notFound query parameter (document ID that wasn't found)
-  const notFoundDocId = typeof searchParams?.notFound === 'string' ? searchParams.notFound : null
 
   const serverProps: ListViewServerPropsOnly = {
     collectionConfig,
@@ -385,7 +203,7 @@ export const renderListView = async (
     payload,
     permissions,
     searchParams,
-    user,
+    user: req.user,
   }
 
   const listViewSlots = renderListViewSlots({
@@ -406,10 +224,6 @@ export const renderListView = async (
 
   const isInDrawer = Boolean(drawerSlug)
 
-  // Needed to prevent: Only plain objects can be passed to Client Components from Server Components. Objects with toJSON methods are not supported. Convert it manually to a simple value before passing it to props.
-  // Is there a way to avoid this? The `where` object is already seemingly plain, but is not bc it originates from the params.
-  query.where = query?.where ? JSON.parse(JSON.stringify(query?.where || {})) : undefined
-
   return {
     List: (
       <Fragment>
@@ -418,7 +232,7 @@ export const renderListView = async (
           collectionSlug={collectionSlug}
           data={data}
           modifySearchParams={!isInDrawer}
-          orderableFieldName={collectionConfig.orderable === true ? '_order' : undefined}
+          orderableFieldName={listData.orderableFieldName}
           query={query}
         >
           {renderView({

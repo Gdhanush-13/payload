@@ -126,6 +126,11 @@
       "types": "./src/views/List/handleServerFunction.tsx",
       "default": "./src/views/List/handleServerFunction.tsx"
     },
+    "./views/List/fetchListViewData": {
+      "import": "./src/views/List/fetchListViewData.ts",
+      "types": "./src/views/List/fetchListViewData.ts",
+      "default": "./src/views/List/fetchListViewData.ts"
+    },
     "./views/Version": {
       "import": "./src/views/Version/index.tsx",
       "types": "./src/views/Version/index.tsx",
@@ -704,6 +709,11 @@
         "import": "./dist/views/Root/getRootPageDescriptor.js",
         "types": "./dist/views/Root/getRootPageDescriptor.d.ts",
         "default": "./dist/views/Root/getRootPageDescriptor.js"
+      },
+      "./views/List/fetchListViewData": {
+        "import": "./dist/views/List/fetchListViewData.js",
+        "types": "./dist/views/List/fetchListViewData.d.ts",
+        "default": "./dist/views/List/fetchListViewData.js"
       }
     },
     "main": "./dist/exports/client/index.js",

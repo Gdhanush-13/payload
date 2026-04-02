@@ -1,9 +1,12 @@
 import type {
   ImportMap,
+  ListQuery,
   Locale,
   PayloadComponent,
+  ResolvedFilterOptions,
   SanitizedConfig,
   SanitizedDocumentPermissions,
+  ViewTypes,
 } from 'payload'
 
 import { reduceToSerializableFields } from '@payloadcms/ui/shared'
@@ -11,13 +14,21 @@ import { buildFormState } from '@payloadcms/ui/utilities/buildFormState'
 import { getPreferences } from '@payloadcms/ui/utilities/getPreferences'
 import { getDocPreferences } from '@payloadcms/ui/views/Document/getDocPreferences'
 import { getDocumentData } from '@payloadcms/ui/views/Document/getDocumentData'
+import { fetchListViewData } from '@payloadcms/ui/views/List/fetchListViewData'
 import { getRootPageDescriptor } from '@payloadcms/ui/views/Root/getRootPageDescriptor'
 import { PREFERENCE_KEYS } from 'payload/shared'
 
-import type { DashboardLayoutItem, SerializablePageData, SerializablePageState } from './types.js'
+import type {
+  DashboardLayoutItem,
+  DocumentPageData,
+  ListPageData,
+  SerializablePageData,
+  SerializablePageState,
+} from './types.js'
 
 import { getNavPrefs } from '../../utilities/getNavPrefs.js'
 import { initReq } from '../../utilities/initReq.js'
+import { tanstackDocumentStateHandler } from './serverFunctions.js'
 
 const isSerializablePayloadComponent = (
   value: PayloadComponent | undefined,
@@ -278,6 +289,142 @@ export async function getPageState(args: {
         req,
         token: routeParams.token,
       }),
+    }
+  }
+
+  if ((pageViewType === 'list' || pageViewType === 'trash') && routeParams.collection) {
+    try {
+      const listData = await fetchListViewData({
+        clientConfig,
+        collectionSlug: routeParams.collection,
+        permissions,
+        query: searchParams as unknown as ListQuery,
+        req,
+        searchParams,
+        trash: pageViewType === 'trash',
+        viewType,
+        visibleEntities,
+      })
+
+      const serializedFilterOptions: Record<string, ResolvedFilterOptions> = {}
+
+      for (const [key, value] of listData.resolvedFilterOptions) {
+        serializedFilterOptions[key] = value
+      }
+
+      const listPageData: ListPageData = {
+        collectionPreferences: listData.collectionPreferences,
+        collectionSlug: listData.collectionSlug,
+        columns: listData.columns,
+        data: listData.data,
+        hasCreatePermission: listData.hasCreatePermission,
+        hasDeletePermission: listData.hasDeletePermission,
+        hasTrashPermission: listData.hasTrashPermission,
+        isGroupBy: listData.isGroupBy,
+        newDocumentURL: listData.newDocumentURL,
+        notFoundDocId: listData.notFoundDocId,
+        orderableFieldName: listData.orderableFieldName,
+        query: listData.query as unknown as Record<string, unknown>,
+        queryPreset: listData.queryPreset,
+        queryPresetPermissions: listData.queryPresetPermissions,
+        resolvedFilterOptions: serializedFilterOptions,
+        select: listData.select,
+        staticDescription: listData.staticDescription,
+        viewType: listData.viewType,
+        where: listData.where,
+      }
+
+      pageData = {
+        ...pageData,
+        list: listPageData,
+      }
+    } catch (err) {
+      if ((err as Error)?.message === 'not-found') {
+        throw err
+      }
+
+      req.payload.logger.error({
+        err,
+        msg: `Error fetching list view data for ${routeParams.collection}`,
+      })
+    }
+  }
+
+  if (pageViewType === 'document') {
+    try {
+      const docResult = await tanstackDocumentStateHandler({
+        ...initPageResult,
+        collectionSlug: routeParams.collection,
+        docID: routeParams.id,
+        documentSubViewType,
+        globalSlug: routeParams.global,
+        importMap,
+        redirectAfterCreate: false,
+        searchParams,
+        segments,
+      })
+
+      if (docResult.redirectURL) {
+        throw new Error(`REDIRECT:${docResult.redirectURL}`)
+      }
+
+      pageData = {
+        ...pageData,
+        document: docResult as DocumentPageData,
+      }
+    } catch (err) {
+      if ((err as Error)?.message === 'not-found') {
+        throw err
+      }
+
+      const errMsg = (err as Error)?.message
+      if (errMsg?.startsWith('REDIRECT:')) {
+        throw err
+      }
+
+      req.payload.logger.error({
+        err,
+        msg: `Error fetching document state for ${routeParams.collection || routeParams.global}`,
+      })
+    }
+  }
+
+  if (pageViewType === 'account') {
+    try {
+      const accountResult = await tanstackDocumentStateHandler({
+        ...initPageResult,
+        account: true,
+        collectionSlug: routeParams.collection,
+        docID: routeParams.id,
+        documentSubViewType,
+        globalSlug: routeParams.global,
+        importMap,
+        searchParams,
+        segments,
+      })
+
+      if (accountResult.redirectURL) {
+        throw new Error(`REDIRECT:${accountResult.redirectURL}`)
+      }
+
+      pageData = {
+        ...pageData,
+        document: accountResult as DocumentPageData,
+      }
+    } catch (err) {
+      const errMsg = (err as Error)?.message
+      if (errMsg === 'not-found') {
+        throw err
+      }
+
+      if (errMsg?.startsWith('REDIRECT:')) {
+        throw err
+      }
+
+      req.payload.logger.error({
+        err,
+        msg: 'Error fetching account document state',
+      })
     }
   }
 

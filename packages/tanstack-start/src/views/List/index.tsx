@@ -1,8 +1,11 @@
 'use client'
 
-import type { ListQuery } from 'payload'
+import type { ListQuery, ResolvedFilterOptions } from 'payload'
 
 import {
+  DefaultListView,
+  HydrateAuthProvider,
+  ListQueryProvider,
   LoadingOverlay,
   parseSearchParams,
   useRouter,
@@ -17,13 +20,19 @@ import type { SerializablePageState } from '../Root/types.js'
 import { buildRenderListArgs } from '../buildRenderViewArgs.js'
 import { getRedirectURL, isNotFoundError, UnsupportedView } from '../shared.js'
 
+/**
+ * Renders an immediate shell from loader data while the full server-rendered
+ * view loads in the background. Once the server function returns, the view
+ * swaps to the canonical rendered output (Table, filters, slots included).
+ */
 export function ListView({ pageState }: { pageState: SerializablePageState }) {
   const { serverFunction } = useServerFunctions()
   const router = useRouter()
   const searchParams = useSearchParams()
-  const [isLoading, setIsLoading] = React.useState(true)
+  const listData = pageState.pageData?.list
+
   const [isNotFoundRoute, setIsNotFoundRoute] = React.useState(false)
-  const [listView, setListView] = React.useState<null | React.ReactNode>(null)
+  const [renderedList, setRenderedList] = React.useState<null | React.ReactNode>(null)
 
   if (isNotFoundRoute) {
     // eslint-disable-next-line @typescript-eslint/only-throw-error
@@ -48,8 +57,7 @@ export function ListView({ pageState }: { pageState: SerializablePageState }) {
         })) as { List?: React.ReactNode }
 
         if (!cancelled) {
-          setListView(result?.List ?? null)
-          setIsLoading(false)
+          setRenderedList(result?.List ?? null)
         }
       } catch (error) {
         if (cancelled) {
@@ -68,13 +76,12 @@ export function ListView({ pageState }: { pageState: SerializablePageState }) {
           return
         }
 
-        setListView(
+        setRenderedList(
           <UnsupportedView
             description="TanStack list view failed to render."
             title="Unsupported View"
           />,
         )
-        setIsLoading(false)
       }
     }
 
@@ -85,9 +92,48 @@ export function ListView({ pageState }: { pageState: SerializablePageState }) {
     }
   }, [pageState, router, searchParams, serverFunction])
 
-  if (!pageState.routeParams.collection || isLoading) {
+  if (!pageState.routeParams.collection) {
     return <LoadingOverlay />
   }
 
-  return listView
+  if (renderedList) {
+    return renderedList
+  }
+
+  if (!listData) {
+    return <LoadingOverlay />
+  }
+
+  const resolvedFilterOptionsMap = new Map<string, ResolvedFilterOptions>(
+    Object.entries(listData.resolvedFilterOptions ?? {}),
+  )
+
+  return (
+    <>
+      <HydrateAuthProvider permissions={pageState.permissions} />
+      <ListQueryProvider
+        collectionSlug={listData.collectionSlug}
+        data={listData.data}
+        modifySearchParams
+        orderableFieldName={listData.orderableFieldName}
+        query={listData.query as unknown as ListQuery}
+      >
+        <DefaultListView
+          collectionSlug={listData.collectionSlug}
+          columnState={[]}
+          enableRowSelections
+          hasCreatePermission={listData.hasCreatePermission}
+          hasDeletePermission={listData.hasDeletePermission}
+          hasTrashPermission={listData.hasTrashPermission}
+          listPreferences={listData.collectionPreferences}
+          newDocumentURL={listData.newDocumentURL}
+          queryPreset={listData.queryPreset}
+          queryPresetPermissions={listData.queryPresetPermissions}
+          resolvedFilterOptions={resolvedFilterOptionsMap}
+          Table={null}
+          viewType={listData.viewType ?? 'list'}
+        />
+      </ListQueryProvider>
+    </>
+  )
 }
