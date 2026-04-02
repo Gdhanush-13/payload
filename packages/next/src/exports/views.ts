@@ -6,7 +6,11 @@ export {
   type DashboardViewServerPropsOnly,
   DefaultDashboard,
 } from '../views/Dashboard/Default/index.js'
-export { DashboardView } from '../views/Dashboard/index.js'
+export {
+  DashboardView,
+  renderDashboardView,
+  type RenderDashboardViewArgs,
+} from '../views/Dashboard/index.js'
 
 export { ListView, renderListView, type RenderListViewArgs } from '../views/List/index.js'
 export { LoginView } from '../views/Login/index.js'

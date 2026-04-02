@@ -111,29 +111,37 @@ Every built-in admin view follows the same three-part structure. The dashboard w
 
 ### Dashboard Example
 
-**1. Shared UI** — `@payloadcms/ui` owns the interactive component:
+**1. Shared UI** — `@payloadcms/ui` owns both the builder and the client components:
 
 ```tsx
+// packages/ui/src/views/Dashboard/index.tsx
+// renderDashboardView — async builder that fetches global data,
+// assembles nav groups, and returns { Dashboard: ReactNode }
+
 // packages/ui/src/views/Dashboard/Default/ModularDashboard/
-// Exports: ModularDashboardClient, RenderWidget, etc.
+// ModularDashboardClient, RenderWidget, etc.
 // Pure React client components. No framework dependency.
 ```
 
-**2. Next.js adapter** — thin RSC wrapper, ~2 lines:
+**2. Next.js adapter** — RSC wrapper that calls the shared builder:
 
 ```tsx
 // packages/next/src/views/Dashboard/index.tsx
-export { DashboardView } from '@payloadcms/ui/views/Dashboard'
+import { renderDashboardView } from '@payloadcms/ui/views/Dashboard'
+
+export const DashboardView = async (args) => {
+  const { Dashboard } = await renderDashboardView(args)
+  return Dashboard
+}
 ```
 
-Next re-exports the shared view directly (RSC handles data fetching inline).
+Next owns the RSC execution. The data fetching and view assembly live in the shared `renderDashboardView` builder.
 
-**3. TanStack adapter** — thin client wrapper, ~30 lines:
+**3. TanStack adapter** — client wrapper using server-fetched state:
 
 ```tsx
 // packages/tanstack-start/src/views/Dashboard/index.tsx
 export function DashboardView({ pageState }) {
-  // Build widget instances from pageState (fetched server-side)
   const clientLayout = layoutItems.map(item => ({
     component: <RenderWidget widgetData={item.data} widgetId={item.id} />,
     item: { id: item.id, ... },
@@ -144,6 +152,16 @@ export function DashboardView({ pageState }) {
 ```
 
 Both frameworks render the same `ModularDashboardClient`. Same drag-and-drop, same widget editing, same visual result.
+
+### Structural Pattern
+
+Every view follows this split:
+
+- `@payloadcms/ui` exports an async **builder** (`renderDashboardView`, `renderListView`, `renderDocument`) that fetches data and returns rendered nodes
+- `@payloadcms/next` owns the **RSC wrapper** that calls the builder and handles framework errors (`notFound`, `redirect`)
+- `@payloadcms/tanstack-start` owns a **client wrapper** that calls the builder via server functions
+
+The builder is the shared code. The wrapper is the adapter.
 
 ### List View Example
 

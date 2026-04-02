@@ -1,6 +1,7 @@
 import type { AdminViewServerProps } from 'payload'
+import type React from 'react'
 
-import React, { Fragment } from 'react'
+import { Fragment } from 'react'
 
 import type { WithViewRenderer } from '../../utilities/createViewRenderer.js'
 import type { DashboardViewClientProps, DashboardViewServerPropsOnly } from './Default/index.js'
@@ -12,7 +13,11 @@ import { getGlobalData } from '../../utilities/getGlobalData.js'
 import { getNavGroups } from '../../utilities/getNavGroups.js'
 import { DefaultDashboard } from './Default/index.js'
 
-export async function DashboardView(props: AdminViewServerProps & WithViewRenderer) {
+export type RenderDashboardViewArgs = AdminViewServerProps & WithViewRenderer
+
+export const renderDashboardView = async (
+  props: RenderDashboardViewArgs,
+): Promise<{ Dashboard: React.ReactNode }> => {
   const {
     locale,
     permissions,
@@ -30,28 +35,35 @@ export async function DashboardView(props: AdminViewServerProps & WithViewRender
   const navGroups = getNavGroups(permissions, visibleEntities, config, i18n)
   const renderView = props.viewRenderer ?? createViewRenderer({ importMap: payload.importMap })
 
-  return (
-    <Fragment>
-      <HydrateAuthProvider permissions={permissions} />
-      <SetStepNav nav={[]} />
-      {renderView({
-        clientProps: {
-          locale,
-        } satisfies DashboardViewClientProps,
-        Component: config.admin?.components?.views?.dashboard?.Component,
-        Fallback: DefaultDashboard,
-        serverProps: {
-          ...props,
-          globalData,
-          i18n,
-          locale,
-          navGroups,
-          payload,
-          permissions,
-          user,
-          visibleEntities,
-        } satisfies DashboardViewServerPropsOnly,
-      })}
-    </Fragment>
-  )
+  return {
+    Dashboard: (
+      <Fragment>
+        <HydrateAuthProvider permissions={permissions} />
+        <SetStepNav nav={[]} />
+        {renderView({
+          clientProps: {
+            locale,
+          } satisfies DashboardViewClientProps,
+          Component: config.admin?.components?.views?.dashboard?.Component,
+          Fallback: DefaultDashboard,
+          serverProps: {
+            ...props,
+            globalData,
+            i18n,
+            locale,
+            navGroups,
+            payload,
+            permissions,
+            user,
+            visibleEntities,
+          } satisfies DashboardViewServerPropsOnly,
+        })}
+      </Fragment>
+    ),
+  }
+}
+
+export async function DashboardView(props: RenderDashboardViewArgs) {
+  const { Dashboard } = await renderDashboardView(props)
+  return Dashboard
 }
