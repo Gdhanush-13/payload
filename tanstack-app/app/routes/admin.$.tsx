@@ -1,6 +1,4 @@
-import config from '@payload-config'
 import { TanStackAdminPage } from '@payloadcms/tanstack-start/views'
-import { getPageState } from '@payloadcms/tanstack-start/views/getPageState'
 import { createFileRoute, notFound, redirect } from '@tanstack/react-router'
 import React from 'react'
 
@@ -8,7 +6,11 @@ import { searchParamsToRecord } from '../utilities/searchParams.js'
 
 export const Route = createFileRoute('/admin/$')({
   loader: async ({ location, params }) => {
-    const { importMap } = await import('../importMap.js')
+    const [config, { importMap }, { getPageState }] = await Promise.all([
+      import('@payload-config').then((m) => m.default),
+      import('../importMap.js'),
+      import('@payloadcms/tanstack-start/views/getPageState'),
+    ])
     const segments = params._splat?.split('/').filter(Boolean) ?? []
 
     try {

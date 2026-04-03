@@ -8,8 +8,6 @@ import tsConfigPaths from 'vite-tsconfig-paths'
 const dirname = path.dirname(fileURLToPath(import.meta.url))
 const uiSrcDir = path.resolve(dirname, '../packages/ui/src')
 
-// Compatibility shim: @tanstack/start-server-core@1.167 expects this virtual module
-// but it's not provided by the currently published Vite plugin version.
 function tanstackStartCompatPlugin(): Plugin {
   const virtualModuleId = 'tanstack-start-injected-head-scripts:v'
   const resolvedId = '\0' + virtualModuleId

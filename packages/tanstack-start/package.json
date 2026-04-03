@@ -17,6 +17,16 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./client": {
+      "import": "./src/client.ts",
+      "types": "./src/client.ts",
+      "default": "./src/client.ts"
+    },
+    "./server": {
+      "import": "./src/server.ts",
+      "types": "./src/server.ts",
+      "default": "./src/server.ts"
+    },
     "./views": {
       "import": "./src/views/index.ts",
       "types": "./src/views/index.ts",
@@ -36,6 +46,11 @@
       "import": "./src/utilities/initReq.ts",
       "types": "./src/utilities/initReq.ts",
       "default": "./src/utilities/initReq.ts"
+    },
+    "./utilities/handleServerFunctions": {
+      "import": "./src/utilities/handleServerFunctions.ts",
+      "types": "./src/utilities/handleServerFunctions.ts",
+      "default": "./src/utilities/handleServerFunctions.ts"
     }
   },
   "main": "./src/index.ts",

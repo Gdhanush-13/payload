@@ -18,13 +18,13 @@ describe('tanstackStartAdapter', () => {
     expect(typeof TanStackRouterProvider).toBe('function')
   })
 
-  it('should export handleServerFunctions', async () => {
-    const { handleServerFunctions } = await import('@payloadcms/tanstack-start')
+  it('should export handleServerFunctions from server entrypoint', async () => {
+    const { handleServerFunctions } = await import('@payloadcms/tanstack-start/server')
     expect(typeof handleServerFunctions).toBe('function')
   })
 
-  it('should export initReq', async () => {
-    const { initReq } = await import('@payloadcms/tanstack-start')
+  it('should export initReq from server entrypoint', async () => {
+    const { initReq } = await import('@payloadcms/tanstack-start/server')
     expect(typeof initReq).toBe('function')
   })
 

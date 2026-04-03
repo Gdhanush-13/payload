@@ -5,8 +5,8 @@ import { RouterProvider as BaseRouterProvider } from '@payloadcms/ui'
 import { Link as TanStackLink, useLocation, useParams, useRouter } from '@tanstack/react-router'
 import React from 'react'
 
-const AdapterLink: React.FC<RouterLinkProps> = ({ children, href, ...rest }) => (
-  <TanStackLink to={href} {...(rest as object)}>
+const AdapterLink: React.FC<RouterLinkProps> = ({ children, href, prefetch, ...rest }) => (
+  <TanStackLink preload={prefetch ? 'intent' : false} to={href} {...(rest as object)}>
     {children}
   </TanStackLink>
 )
